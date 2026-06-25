@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KDS 2.0 Prototype</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+
+
+  <body>
+    <div id="app"></div>
+    <script>
+      const state = {
+        paused: false,
+        section: "cooking",
+        station: "dessert",
+        view: "orders",
+        itemPage: 0,
+        toast: null,
+        notePanels: {},
+        settings: {
+          sound: true,
+          autoCollapse: true,
+          redMinutes: 30,
+          orangeMinutes: 10,
+          showSetName: true,
+          preOrderLead: 20,
+          layoutGrid: "3x1",
+        },
+      };
+
+      // KDS 時間倍率設定
+      // 1 = 真實時間
+      // 60 = 現實 1 秒，KDS 等於 1 分鐘
+      // 120 = 現實 1 秒，KDS 等於 2 分鐘
+      const KDS_TIME_SPEED = 60;
+      const stationLabels = {
+        grill: "煎台",
+        noodle: "麵包台",
+        dessert: "點心台",
+        drinks: "飲料台",
+      };
+
+      const sectionLabels = {
+        pending: "待排入區",
+        cooking: "製餐區",
+        served: "已出餐區",
+      };
+
+      const runningOrders = [
+        {
+          id: "260",
+          no: "0260",
+          seq: "4.",
+          dining: "外帶",
+          pickup: "#1234",
+          table: "",
+          minutes: 8,
+          startedAt: Date.now(),
+          tone: "green",
+          noteOpen: false,
+          cancelled: false,
+          items: [
+            { id: "260-1", name: "蒙布朗", qty: 1, mod: "- 2x 奶油", note: "* 備註：不要冰淇淋" },
+            { id: "260-2", name: "巧克力布朗尼", qty: 1, mod: "- 醬多", note: "* 備註：不要冰淇淋" },
+            { id: "260-3", name: "焦糖布丁", qty: 1, mod: "- 少糖", note: "* 備註：餐後出" },
+            { id: "260-4", name: "抹茶千層蛋糕", qty: 1, mod: "- 不加鮮奶油", note: "* 備註：切小塊" },
+          ],
+        },
+        {
+          id: "265",
+          no: "0265",
+          seq: "5.",
+          dining: "外送",
+          pickup: "#1234",
+          table: "",
+          minutes: 6,
+          startedAt: Date.now(),
+          tone: "green",
+          noteOpen: false,
+          cancelled: true,
+          items: [
+            { id: "265-1", name: "巧克力布朗尼", qty: 1, mod: "- 醬多", note: "* 備註：不要冰淇淋" },
+          ],
+        },
+        {
+          id: "268",
+          no: "0268",
+          seq: "6.",
+          dining: "內用",
+          pickup: "",
+          table: "1F-8",
+          minutes: 2,
+          startedAt: Date.now(),
+          tone: "green",
+          noteOpen: false,
+          cancelled: false,
+          items: [
+            { id: "268-1", name: "蒙布朗", qty: 1, mod: "- 醬多", note: "* 備註：不要冰淇淋" },
+            { id: "268-2", name: "炸薯條", qty: 1, mod: "- 梅粉另放", note: "* 備註：加番茄醬" },
+            { id: "268-3", name: "芒果雪花冰", qty: 1, mod: "- 煉乳少", note: "* 備註：冰量正常" },
+            { id: "268-4", name: "蘋果切盤", qty: 1, mod: "- 去皮", note: "* 備註：兒童餐" },
+          ],
+        },
+      ];
+
+      const pausedOrders = [
+        {
+          id: "248a",
+          no: "0248",
+          seq: "1.",
+          dining: "內用",
+          pickup: "#1234",
+          table: "1F-4",
+          minutes: 32,
+          tone: "red",
+          noteOpen: true,
+          cancelled: false,
+          sets: true,
+          items: [
+            { id: "248a-1", name: "茄香烤雞腿佐魷魚圈", qty: 1, mod: "- 醬多", note: "* 備註：全熟" },
+            { id: "248a-2", name: "茄香烤雞腿佐魷魚圈", qty: 1, mod: "- 酥 / 醬少", note: "* 備註：全熟" },
+            { id: "248a-3", name: "巧克力布朗尼", qty: 1, mod: "- 2x 奶油", note: "* 備註：不要冰淇淋" },
+          ],
+        },
+        {
+          id: "250",
+          no: "0250",
+          seq: "2.",
+          dining: "內用",
+          pickup: "#1235",
+          table: "1F-8",
+          minutes: 0,
+          tone: "gray",
+          noteOpen: true,
+          cancelled: true,
+          sets: true,
+          items: [
+            { id: "250-1", name: "茄香烤雞腿佐魷魚圈", qty: 1, mod: "- 酥 / 醬多", note: "* 備註：全熟" },
+            { id: "250-2", name: "巧克力布朗尼", qty: 1, mod: "- 2x 奶油", note: "* 備註：不要冰淇淋" },
+          ],
+        },
+        {
+          id: "248b",
+          no: "0248",
+          seq: "3.",
+          dining: "內用",
+          pickup: "#1234",
+          table: "1F-4",
+          minutes: 2,
+          tone: "orange",
+          noteOpen: false,
+          cancelled: false,
+          addOn: "加點 1",
+          items: [{ id: "248b-1", name: "巧克力布朗尼", qty: 1, mod: "- 2x 奶油", note: "* 備註：不要冰淇淋" }],
+        },
+      ];
+
+
+      const itemPages = [
+        [
+          {
+            title: "1. 甜點",
+            tone: "red",
+            total: 8,
+            rows: [
+              {
+                qty: 1,
+                name: "焦糖布丁",
+                mod: "- 2x 奶油",
+                source: "內用 1F-4",
+                sourceClass: "blue",
+                minutes: "32分",
+                notes: ["餐點　不要冰淇淋", "套餐　甜點後上", "整單　趕時間"],
+                done: true,
+              },
+              {
+                qty: 2,
+                name: "焦糖布丁",
+                source: "外帶 0248",
+                minutes: "12分",
+                noteLabel: "1則備註",
+                notes: ["餐點　超大冰淇淋", "套餐　甜點後上", "整單　趕時間"],
+                done: true,
+              },
+              {
+                qty: 2,
+                name: "抹茶千層蛋糕",
+                mod: "- 少奶油",
+                source: "外帶 0272",
+                minutes: "2分",
+                done: true,
+              },
+            ],
+          },
+          {
+            title: "2. 炸物",
+            tone: "orange",
+            total: 4,
+            rows: [
+              {
+                qty: 2,
+                name: "茄香醬烤雞腿佐魷魚圈",
+                mod: "- 2x 魷魚 / 不加醬",
+                source: "外帶 0248",
+                minutes: "16分",
+                notes: ["3則備註"],
+                secondSource: "外送 #1234",
+                secondMinutes: "2分",
+                done: true,
+              },
+              {
+                qty: 2,
+                name: "炸薯條",
+                source: "外帶 0272",
+                minutes: "2分",
+                cancelledText: "內用 1F-4　已取消",
+                emphasis: true,
+                done: true,
+              },
+            ],
+          },
+          {
+            title: "3. 水果",
+            tone: "gray",
+            remove: true,
+            rows: [
+              {
+                qty: 0,
+                name: "芭樂",
+                source: "外送 #1238",
+                sourceClass: "",
+                cancelledText: "已取消",
+                noteLabel: "0則備註",
+                cancelled: true,
+              },
+              {
+                qty: 0,
+                name: "蘋果",
+                source: "內用 1F-4",
+                sourceClass: "blue",
+                cancelledText: "已取消",
+                notes: ["餐點　不要冰淇淋", "套餐　甜點後上", "整單　客人趕時間"],
+                cancelled: true,
+              },
+            ],
+          },
+        ],
+        [
+          {
+            title: "4. 冰品",
+            tone: "green",
+            total: 3,
+            rows: [
+              {
+                qty: 3,
+                name: "芒果雪花冰",
+                mod: "- 不加煉乳",
+                source: "外帶 0248",
+                minutes: "3分",
+                noteLabel: "1則備註",
+                secondSource: "外送 #1234",
+                secondMinutes: "1分",
+                done: true,
+              },
+            ],
+          },
+        ],
+      ];
+
+
+
+
+
+      const params = new URLSearchParams(window.location.search);
+      const referenceMode = params.get("reference") === "1" || params.get("dataset") === "reference";
+      const referenceRunningOrders = structuredClone(runningOrders);
+      referenceRunningOrders[0].items = referenceRunningOrders[0].items.slice(0, 2);
+      referenceRunningOrders[2].items = referenceRunningOrders[2].items.slice(0, 1);
+      const activeRunningOrders = referenceMode ? referenceRunningOrders : runningOrders;
+      const initialPaused = params.get("paused") === "1";
+      state.paused = initialPaused;
+      state.section = params.get("section") || state.section;
+      state.view = params.get("view") || state.view;
+      state.itemPage = Number(params.get("itemPage") || params.get("page") || state.itemPage);
+      if (params.get("toast") === "completed") {
+        state.toast = { text: "已完成 1 巧克力布朗尼", canUndo: true };
+      }
+      let orders = structuredClone(initialPaused ? pausedOrders : activeRunningOrders);
+
+      function appTime() {
+        return "14:20";
+      }
+      function getElapsedMinutes(order) {
+        if (!order.startedAt) return order.minutes || 0;
+
+        const realElapsedMs = Date.now() - order.startedAt;
+        const kdsElapsedMs = realElapsedMs * KDS_TIME_SPEED;
+
+        return Math.floor(kdsElapsedMs / 60000);
+      }
+
+        function getOrderTone(order) {
+          const minutes = getElapsedMinutes(order);
+
+          if (order.cancelled) return "gray";
+          if (minutes >= state.settings.redMinutes) return "red";
+          if (minutes >= state.settings.orangeMinutes) return "orange";
+          return "green";
+        }
+
+
+      function setToast(text, canUndo = true) {
+        state.toast = { text, canUndo };
+        render();
+        window.clearTimeout(window.__toastTimer);
+        window.__toastTimer = window.setTimeout(() => {
+          state.toast = null;
+          render();
+        }, 3000);
+      }
+
+      function togglePaused() {
+        state.paused = !state.paused;
+        orders = structuredClone(state.paused ? pausedOrders : activeRunningOrders);
+        setToast(state.paused ? "已暫停排入，新單會暫存於待排入區" : "持續排入中，點擊暫停", false);
+      }
+
+      function completeItem(orderId, itemId) {
+        const order = orders.find((entry) => entry.id === orderId);
+        if (!order || order.cancelled) return;
+        const item = order.items.find((entry) => entry.id === itemId);
+        order.items = order.items.filter((entry) => entry.id !== itemId);
+        if (!order.items.length) {
+          orders = orders.filter((entry) => entry.id !== orderId);
+        }
+        setToast(`已完成 ${item.qty} ${item.name}`);
+      }
+
+      function completeOrder(orderId) {
+        const order = orders.find((entry) => entry.id === orderId);
+        if (!order || order.cancelled) return;
+        const count = order.items.reduce((sum, item) => sum + item.qty, 0);
+        orders = orders.filter((entry) => entry.id !== orderId);
+        setToast(`已完成 ${count} 份品項`);
+      }
+
+      function removeCancelled(orderId) {
+        const order = orders.find((entry) => entry.id === orderId);
+        orders = orders.filter((entry) => entry.id !== orderId);
+        setToast(`已移除訂單 ${order.no} 異動`, false);
+      }
+
+      function topbar() {
+        return `
+          <header class="topbar ${state.paused ? "paused" : ""}">
+            <div class="clock">
+              <div class="clock-mark">○</div>
+              <div>
+                <div class="clock-main">${appTime()}</div>
+                <div class="clock-sub">6月12日・週五</div>
+              </div>
+            </div>
+            <div class="station-switcher">
+              ${Object.entries(stationLabels)
+                .map(
+                  ([key, label]) => `
+                    <button class="${state.station === key ? "active" : ""}" onclick="setStation('${key}')">${label}</button>
+                  `,
+                )
+                .join("")}
+            </div>
+            <button class="intake-button ${state.paused ? "paused" : ""}" onclick="togglePaused()">
+              <span class="intake-icon">${state.paused ? "Ⅱ" : "↻"}</span>
+              <span>${state.paused ? "已暫停排入" : "持續排入中｜點擊暫停"}${state.paused ? '<span class="intake-sub">待排 6 張</span>' : ""}</span>
+            </button>
+            <button class="gear ${state.section === "settings" ? "active" : ""}" onclick="setSection('settings')">⚙</button>
+          </header>
+          <div class="pause-banner ${state.paused ? "show" : ""}">
+            <span>Ⅱ</span><strong>已暫停排入</strong><span>新進廚房單會暫存於「待排入區」頁籤，不會流入各站台。</span>
+          </div>
+        `;
+      }
+
+      function subbar() {
+        return `
+          <nav class="subbar">
+            <div class="section-tabs">
+              ${Object.entries(sectionLabels)
+                .map(
+                  ([key, label]) => `
+                    <button class="${state.section === key ? "active" : ""}" onclick="setSection('${key}')">
+                      ${label}${key === "cooking" ? '<span class="count-pill">99</span>' : ""}
+                    </button>
+                  `,
+                )
+                .join("")}
+            </div>
+            <div class="view-toggle">
+              <button class="${state.view === "orders" ? "active" : ""}" onclick="setView('orders')">依訂單</button>
+              <button class="${state.view === "items" ? "active" : ""}" onclick="setView('items')">依品項</button>
+            </div>
+          </nav>
+        `;
+      }
+
+
+      function noteBlock(order) {
+        return `
+            <div class="note-block">
+            <button class="note-head" onclick="toggleOrderNote('${order.id}')">
+            <span>備註</span>
+            <span class="note-arrow">${order.noteOpen ? "⌃" : "⌄"}</span>
+              </button>
+
+      ${
+        order.noteOpen
+          ? `<div class="note-body">${order.note || "無備註無備註無備註無備註無備註無備註無備註無備註無備註無備註無備註無備註"}</div>`
+          : ""
+      }
+    </div>
+        `;
+     }
+
+
+
+
+      function setLine(order) {
+        if (!order.sets) return "";
+        return `
+          <div class="set-line">
+            <div>1x 義大利麵套餐</div>
+            <div class="set-meta">
+              <span class="set-tag">套餐備註</span>
+              <span>主餐醬少、飲料去冰主餐醬少、飲料去冰主餐醬少、飲料去冰</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function ticket(order) {
+        const disabled = order.cancelled;
+        const total = order.items.reduce((sum, item) => sum + item.qty, 0);
+        const elapsedMinutes = getElapsedMinutes(order);
+        const tone = getOrderTone(order);
+        const redTitle = tone === "red" || tone === "orange";
+
+
+
+        return `
+          <article class="ticket ${tone}">
+            <div class="ticket-head">
+              <div class="head-line">
+                <div class="order-title ${redTitle ? "red-text" : ""}">
+                  <span>${order.seq}</span>
+                  <span>${order.dining}</span>
+                  <span class="order-no">${order.no}</span>
+                  ${order.addOn ? `<span class="addon">${order.addOn}</span>` : ""}
+                </div>
+                <div class="elapsed"><span class="hourglass">⧖</span><span>${elapsedMinutes}分</span></div>
+              </div>
+              ${
+                order.cancelled
+                  ? `<div class="second-line cancelled-line">
+                      <span class="cancel-group"><span>${order.pickup}</span><span class="cancel-state">⊘ 已整單取消</span></span>
+                      ${state.paused ? `<button class="head-remove" onclick="removeCancelled('${order.id}')">移除</button>` : ""}
+                      ${order.table ? `<span class="table-pill">${order.table}</span>` : ""}
+                    </div>`
+                  : `<div class="second-line">
+                      <span>${order.pickup}</span>
+                      ${order.table ? `<span class="table-pill">${order.table}</span>` : ""}
+                    </div>`
+              }
+            </div>
+            ${noteBlock(order)}
+            <div class="ticket-body">
+              ${setLine(order)}
+              <div class="item-list">
+                ${order.items
+                  .map(
+                    (item) => `
+                      <div class="item ${state.paused ? "" : "compact"}">
+                        <div>
+                          <div class="qty-name"><span class="qty-box">${item.qty}</span><span>${item.name}</span></div>
+                          <div class="mod">${item.mod}</div>
+                          <div class="item-note">${item.note}</div>
+                        </div>
+                        <button class="done-button ${state.paused ? "" : "green"} ${disabled ? "disabled" : ""}" onclick="completeItem('${order.id}','${item.id}')" ${disabled ? "disabled" : ""}>✓</button>
+                      </div>
+                    `,
+                  )
+                  .join("")}
+              </div>
+            </div>
+            <button class="complete-all ${state.paused ? "" : "green"} ${disabled ? "disabled" : ""}" onclick="completeOrder('${order.id}')" ${disabled ? "disabled" : ""}>
+              ✓ 全部完成 ${total}
+            </button>
+          </article>
+        `;
+      }
+
+      function sourceLine(row, index = 1, source = row.source, minutes = row.minutes) {
+        if (!source) return "";
+        const sourceClass = row.sourceClass ? ` ${row.sourceClass}` : "";
+        return `
+          <div class="source-line">
+            <span class="source-count">${index}</span>
+            <span class="source-pill${sourceClass}">${source}</span>
+            ${row.cancelledText ? `<span class="cancel-label">${row.cancelledText}</span>` : ""}
+            ${minutes ? `<span class="source-time">⧖ ${minutes}</span>` : ""}
+          </div>
+        `;
+      }
+
+      function isNoteExpanded(key, row) {
+        return Object.prototype.hasOwnProperty.call(state.notePanels, key) ? state.notePanels[key] : Boolean(row.notes?.length);
+      }
+
+      function noteRows(row, key) {
+        const hasDetails = Boolean(row.notes?.length);
+        const expanded = isNoteExpanded(key, row);
+        const label = hasDetails ? `${row.notes.length}則備註` : row.noteLabel || "0則備註";
+        return `
+          <button class="note-strip ${hasDetails ? "" : "muted"}" onclick="toggleNotePanel('${key}')" aria-expanded="${expanded}">
+            ${label}<span>${expanded ? "⌃" : "⌄"}</span>
+          </button>
+          ${
+            hasDetails && expanded
+              ? `<div class="note-detail">
+                  ${row.notes.map((line) => `<div>${line}</div>`).join("")}
+                </div>`
+              : ""
+          }
+        `;
+      }
+
+      function foodRow(row, index, key) {
+        const expanded = isNoteExpanded(key, row);
+        return `
+          <div class="food-row ${row.cancelled ? "cancelled" : ""} ${row.notes?.length && expanded ? "large" : ""}">
+            <div>
+              <div class="food-title">
+                <span class="qty-box ${row.emphasis ? "emphasis" : ""}">${row.qty}</span>
+                <span>${row.name}</span>
+              </div>
+              ${row.mod ? `<div class="detail-line">${row.mod}</div>` : ""}
+              ${sourceLine(row, index)}
+              ${noteRows(row, key)}
+              ${row.secondSource ? sourceLine(row, 1, row.secondSource, row.secondMinutes) : ""}
+              ${row.cancelledText && !row.cancelled ? `<div class="cancel-label">${row.cancelledText}</div>` : ""}
+            </div>
+            <button class="done-button green ${row.cancelled ? "disabled" : ""}" ${row.cancelled ? "disabled" : ""}>✓</button>
+          </div>
+        `;
+      }
+
+      function categoryCard(category, categoryIndex) {
+        return `
+          <article class="category-card ${category.tone}">
+            <div class="category-head">
+              <div class="category-title">${category.title}</div>
+              <button class="category-all ${category.remove ? "remove" : ""}">
+                ${category.remove ? "✕ 移除顯示" : `✓ 全部完成 ${category.total}`}
+              </button>
+            </div>
+            <div class="item-list">
+              ${category.rows.map((row, index) => foodRow(row, index + 1, `${state.itemPage}-${categoryIndex}-${index}`)).join("")}
+            </div>
+          </article>
+        `;
+      }
+
+      function itemModeBoard() {
+        const page = itemPages[state.itemPage] || itemPages[0];
+        return `
+          <main class="item-board">
+            <div class="item-columns">${page.map(categoryCard).join("")}</div>
+            <div class="pager">
+              ${itemPages.map((_, index) => `<span class="${index === state.itemPage ? "active" : ""}" onclick="setItemPage(${index})"></span>`).join("")}
+            </div>
+          </main>
+        `;
+      }
+
+      function settingsBoard() {
+        return `
+          <main class="settings-board">
+            <section class="settings-shell">
+              <div class="settings-title">
+                <span>設定</span>
+                <button onclick="setSection('cooking')">返回製餐區</button>
+              </div>
+              <div class="settings-grid">
+                <section class="settings-group">
+                  <h2>站台</h2>
+                  <div class="settings-row">
+                    <span>目前站台</span>
+                    <div class="segmented">
+                      ${Object.entries(stationLabels)
+                        .map(([key, label]) => `<button class="${state.station === key ? "active" : ""}" onclick="setStation('${key}')">${label}</button>`)
+                        .join("")}
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <span>預設檢視</span>
+                    <div class="segmented">
+                      <button class="${state.view === "orders" ? "active" : ""}" onclick="setView('orders')">依訂單</button>
+                      <button class="${state.view === "items" ? "active" : ""}" onclick="setView('items')">依品項</button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <span>版面配置</span>
+                    <div class="segmented">
+                      ${["3x1", "3x2", "4x1", "4x2"]
+                        .map((value) => `<button class="${state.settings.layoutGrid === value ? "active" : ""}" onclick="setSettingValue('layoutGrid','${value}')">${value}</button>`)
+                        .join("")}
+                    </div>
+                  </div>
+                </section>
+                <section class="settings-group">
+                  <h2>排入控制</h2>
+                  <div class="settings-row">
+                    <span>新單排入</span>
+                    <button class="switch ${state.paused ? "" : "on"}" onclick="togglePaused()" aria-label="切換新單排入"></button>
+                  </div>
+                  <div class="settings-row">
+                    <span>完成後自動收合</span>
+                    <button class="switch ${state.settings.autoCollapse ? "on" : ""}" onclick="toggleSetting('autoCollapse')" aria-label="切換完成後自動收合"></button>
+                  </div>
+                  <div class="settings-row">
+                    <span>預訂單自動排入</span>
+                    <div class="number-stepper">
+                      <button onclick="adjustSetting('preOrderLead', -1)">-</button>
+                      <strong>${state.settings.preOrderLead} 分</strong>
+                      <button onclick="adjustSetting('preOrderLead', 1)">+</button>
+                    </div>
+                  </div>
+                </section>
+                <section class="settings-group">
+                  <h2>等候時間標示</h2>
+                  <div class="settings-row">
+                    <span>紅色警示</span>
+                    <div class="number-stepper">
+                      <button onclick="adjustSetting('redMinutes', -1)">-</button>
+                      <strong>${state.settings.redMinutes} 分</strong>
+                      <button onclick="adjustSetting('redMinutes', 1)">+</button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <span>橘色警示</span>
+                    <div class="number-stepper">
+                      <button onclick="adjustSetting('orangeMinutes', -1)">-</button>
+                      <strong>${state.settings.orangeMinutes} 分</strong>
+                      <button onclick="adjustSetting('orangeMinutes', 1)">+</button>
+                    </div>
+                  </div>
+                </section>
+                <section class="settings-group">
+                  <h2>提示</h2>
+                  <div class="settings-row">
+                    <span>完成提示音</span>
+                    <button class="switch ${state.settings.sound ? "on" : ""}" onclick="toggleSetting('sound')" aria-label="切換完成提示音"></button>
+                  </div>
+                  <div class="settings-row">
+                    <span>顯示套餐名稱</span>
+                    <button class="switch ${state.settings.showSetName ? "on" : ""}" onclick="toggleSetting('showSetName')" aria-label="切換顯示套餐名稱"></button>
+                  </div>
+                  <div class="settings-row">
+                    <span>待排數量</span>
+                    <strong>6 張</strong>
+                  </div>
+                </section>
+              </div>
+            </section>
+          </main>
+        `;
+      }
+
+      function board() {
+        if (state.section === "settings") {
+          return settingsBoard();
+        }
+
+        if (state.section !== "cooking") {
+          return `
+            <main class="content-panel">
+              <section class="simple-panel">
+                <strong>${sectionLabels[state.section] || "設定"}</strong>
+                <p>${state.section === "pending" ? "暫停排入時，新進廚房單會暫存於此。可切回製餐區按右上角恢復排入。" : state.section === "served" ? "已完成品項會集中於此，支援重回製餐與回復操作。" : "可調整站台、排入狀態、候餐時間門檻與顯示密度。"}</p>
+                <button onclick="setSection('cooking')">回製餐區</button>
+                <button onclick="togglePaused()">${state.paused ? "恢復排入" : "暫停排入"}</button>
+              </section>
+            </main>
+          `;
+        }
+
+        if (state.view === "items") {
+          return itemModeBoard();
+        }
+
+        return `
+          <main class="board">
+            <div class="cards">${orders.map(ticket).join("")}</div>
+            ${state.paused ? "" : '<div class="pager"><span class="active"></span><span></span><span></span><span></span><span></span></div>'}
+          </main>
+        `;
+      }
+
+      function legend() {
+        if (state.paused) return "";
+        return `
+          <footer class="legend">
+            <span>製餐等候時間</span>
+            <span><i class="dot red"></i> >= 30分</span>
+            <span><i class="dot orange"></i> >= 10 分</span>
+            <span><i class="dot green"></i> < 10分</span>
+            <span style="margin-left:20px">餐點異動標示</span>
+            <span><i class="dot gray"></i> 餐點/訂單取消</span>
+            <span><i class="dot orange"></i> 數量異動</span>
+          </footer>
+        `;
+      }
+
+      function floatingToast() {
+        if (!state.toast) return '<div class="floating-toast"></div>';
+        return `
+          <div class="floating-toast show">
+            <span>✓</span>
+            <span>${state.toast.text}</span>
+            ${state.toast.canUndo ? '<button onclick="restoreToast()">↩ 回復</button>' : ""}
+          </div>
+        `;
+      }
+
+      function render() {
+        document.getElementById("app").innerHTML = `
+          <div class="app">
+            ${topbar()}
+            ${subbar()}
+            ${board()}
+            ${legend()}
+          </div>
+          ${floatingToast()}
+        `;
+      }
+       window.toggleOrderNote = (orderId) => {
+        const order = orders.find((entry) => entry.id === orderId);
+        if (!order) return;
+        order.noteOpen = !order.noteOpen;
+        render();
+      };
+
+
+      window.setStation = (station) => {
+        state.station = station;
+        render();
+      };
+      window.setSection = (section) => {
+        state.section = section;
+        render();
+      };
+      window.setView = (view) => {
+        state.view = view;
+        render();
+      };
+      window.setItemPage = (page) => {
+        state.itemPage = page;
+        render();
+      };
+      window.toggleNotePanel = (key) => {
+        state.notePanels[key] = !state.notePanels[key];
+        render();
+      };
+      window.toggleSetting = (key) => {
+        state.settings[key] = !state.settings[key];
+        render();
+      };
+      window.adjustSetting = (key, delta) => {
+        state.settings[key] = Math.max(1, state.settings[key] + delta);
+        render();
+      };
+      window.setSettingValue = (key, value) => {
+        state.settings[key] = value;
+        render();
+      };
+      window.togglePaused = togglePaused;
+      window.completeItem = completeItem;
+      window.completeOrder = completeOrder;
+      window.removeCancelled = removeCancelled;
+      window.restoreToast = () => {
+        orders = structuredClone(state.paused ? pausedOrders : activeRunningOrders);
+        setToast("已回復狀態", false);
+
+
+      };
+
+      render();
+      window.setInterval(() => {
+        render();
+      }, 1000);
+
+    </script>
+  </body>
+</html>
